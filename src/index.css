@@ -1,0 +1,26 @@
+@import "tailwindcss";
+
+@theme {
+  --color-maple: #d52b1e;
+  --color-maple-dark: #a82218;
+  --color-maple-light: #f5d5d3;
+  --color-snow: #fafbfc;
+  --color-frost: #f0f4f8;
+  --color-lake: #1a5276;
+  --color-lake-light: #2980b9;
+  --color-forest: #1e8449;
+  --color-forest-light: #27ae60;
+  --color-granite: #2c3e50;
+  --color-stone: #5d6d7e;
+  --color-silver: #95a5a6;
+  --color-premium-gold: #d4a017;
+  --color-premium-gold-light: #f4e9c8;
+}
+
+@layer base {
+  body {
+    @apply bg-snow text-granite antialiased;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    margin: 0;
+  }
+}
