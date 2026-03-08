@@ -1,4 +1,4 @@
-import { PersonInfo, ProjectionYear, RetirementResult, ScenarioInput } from '../types';
+import type { PersonInfo, ProjectionYear, RetirementResult, ScenarioInput } from '../types';
 import { annualCPP, annualOAS } from './benefits';
 import { calculateTax, calculateOASClawback } from './canadianTax';
 
@@ -60,8 +60,6 @@ function projectSingle(
 
     // Net cash flow
     const totalIncome = employment + cpp + adjustedOAS + pension + contributions + investmentGrowth;
-    const totalOutflow = expenses + taxes;
-
     let netCashFlow: number;
     if (isRetired) {
       // In retirement, draw from savings to cover shortfall

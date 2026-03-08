@@ -1,5 +1,5 @@
 import { MapleLeaf, User, Users, TrendingUp, Shield, DollarSign, Calendar, ChevronRight, Lock } from './icons';
-import { PlanType } from '../types';
+import type { PlanType } from '../types';
 
 interface LandingProps {
   onStart: (planType: PlanType) => void;

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AppView, PersonInfo, PlanType, ScenarioInput, RetirementResult } from './types';
+import type { AppView, PersonInfo, PlanType, ScenarioInput, RetirementResult } from './types';
 import Header from './components/Header';
 import Landing from './components/Landing';
 import PlannerForm from './components/PlannerForm';

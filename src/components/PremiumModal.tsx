@@ -1,4 +1,4 @@
-import { CheckCircle, Lock, MapleLeaf } from './icons';
+import { CheckCircle, MapleLeaf } from './icons';
 
 interface PremiumModalProps {
   isOpen: boolean;

@@ -1,4 +1,4 @@
-import { PersonInfo, PlanType, Province, ScenarioInput } from '../types';
+import type { PersonInfo, PlanType, Province, ScenarioInput } from '../types';
 import { ArrowLeft, Lock, Users } from './icons';
 
 const PROVINCES: { value: Province; label: string }[] = [

@@ -1,4 +1,4 @@
-import { Province } from '../types';
+import type { Province } from '../types';
 
 // 2024 Federal tax brackets
 const FEDERAL_BRACKETS = [

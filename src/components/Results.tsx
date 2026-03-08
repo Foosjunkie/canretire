@@ -2,18 +2,18 @@ import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, BarChart, Bar, Legend, ReferenceLine,
 } from 'recharts';
-import { RetirementResult, PersonInfo, PlanType } from '../types';
+import type { RetirementResult, PersonInfo } from '../types';
 import { ArrowLeft, CheckCircle, AlertTriangle, MapleLeaf } from './icons';
 
 interface ResultsProps {
   result: RetirementResult;
   person1: PersonInfo;
-  planType: PlanType;
+  planType: string;
   onBack: () => void;
   onStartOver: () => void;
 }
 
-export default function Results({ result, person1, planType, onBack, onStartOver }: ResultsProps) {
+export default function Results({ result, person1, onBack, onStartOver }: ResultsProps) {
   const { projections, canRetire, runOutAge, earliestRetirementAge, additionalSavingsPerYear } = result;
 
   const retirementAgeIndex = projections.findIndex((p) => p.age === person1.retirementAge);
@@ -44,7 +44,7 @@ export default function Results({ result, person1, planType, onBack, onStartOver
     return `$${val.toFixed(0)}`;
   };
 
-  const tooltipFormatter = (value: number) => `$${value.toLocaleString()}`;
+  const tooltipFormatter = (value: number | undefined) => `$${(value ?? 0).toLocaleString()}`;
 
   return (
     <div className="max-w-5xl mx-auto px-4 py-8">
