@@ -1,5 +1,6 @@
-import { PersonInfo, PlanType, Province, ScenarioInput } from '../types';
-import { ArrowLeft, Lock, Users } from './icons';
+import type { PersonInfo, PlanType, Province, ScenarioInput, LifestylePreset } from '../types';
+import { ArrowLeft, Lock, Users, MapleLeaf } from './icons';
+import { useState } from 'react';
 
 const PROVINCES: { value: Province; label: string }[] = [
   { value: 'AB', label: 'Alberta' },
@@ -15,6 +16,13 @@ const PROVINCES: { value: Province; label: string }[] = [
   { value: 'QC', label: 'Quebec' },
   { value: 'SK', label: 'Saskatchewan' },
   { value: 'YT', label: 'Yukon' },
+];
+
+const LIFESTYLE_PRESETS: { value: LifestylePreset; label: string; monthly: number; description: string }[] = [
+  { value: 'frugal', label: 'Frugal', monthly: 2500, description: 'Basic living, minimal discretionary' },
+  { value: 'moderate', label: 'Moderate', monthly: 4000, description: 'Comfortable with some extras' },
+  { value: 'comfortable', label: 'Comfortable', monthly: 6000, description: 'Travel, dining, hobbies' },
+  { value: 'custom', label: 'Custom', monthly: 0, description: 'Enter your own amount' },
 ];
 
 interface PlannerFormProps {
@@ -61,11 +69,14 @@ export default function PlannerForm({
         Back to home
       </button>
 
-      <h1 className="text-3xl font-bold text-granite mb-2">
-        {isCouple ? 'Plan Your Retirement Together' : 'Plan Your Retirement'}
-      </h1>
+      <div className="flex items-center gap-3 mb-2">
+        <MapleLeaf className="w-8 h-8 text-maple" />
+        <h1 className="text-3xl font-bold text-granite">
+          {isCouple ? 'Plan Your Retirement Together' : 'Plan Your Retirement'}
+        </h1>
+      </div>
       <p className="text-stone mb-8">
-        Fill in your details below and we'll project your retirement finances.
+        Fill in your details below and we'll answer your biggest retirement questions.
       </p>
 
       {coupleBlocked && (
@@ -120,23 +131,23 @@ export default function PlannerForm({
 
       {/* Assumptions */}
       <div className="max-w-2xl mt-8 bg-frost rounded-xl p-6">
-        <h3 className="font-semibold text-granite mb-4">Assumptions</h3>
+        <h3 className="font-semibold text-granite mb-4">Market Assumptions</h3>
         <div className="grid sm:grid-cols-2 gap-4">
           <InputField
-            label="Annual Return Rate (%)"
+            label="Annual Return Rate"
             value={scenario.returnRate}
             onChange={(v) => onScenarioChange({ ...scenario, returnRate: v })}
             suffix="%"
             step={0.1}
-            help="Expected annual investment return before inflation"
+            help="Expected annual investment return (5-7% is typical for balanced portfolio)"
           />
           <InputField
-            label="Annual Inflation Rate (%)"
+            label="Annual Inflation Rate"
             value={scenario.inflationRate}
             onChange={(v) => onScenarioChange({ ...scenario, inflationRate: v })}
             suffix="%"
             step={0.1}
-            help="Expected annual inflation rate"
+            help="Expected annual inflation rate (2% is Bank of Canada's target)"
           />
         </div>
       </div>
@@ -147,8 +158,11 @@ export default function PlannerForm({
           disabled={coupleBlocked}
           className="w-full bg-maple text-white py-4 rounded-xl font-semibold text-lg hover:bg-maple-dark transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-lg"
         >
-          Calculate My Retirement Plan
+          Get My Retirement Answers
         </button>
+        <p className="text-xs text-silver text-center mt-3">
+          All calculations run in your browser. Your data never leaves your device.
+        </p>
       </div>
     </div>
   );
@@ -163,8 +177,18 @@ function PersonForm({
   person: PersonInfo;
   onChange: (p: PersonInfo) => void;
 }) {
+  const [lifestyle, setLifestyle] = useState<LifestylePreset>('custom');
+
   const update = <K extends keyof PersonInfo>(key: K, value: PersonInfo[K]) =>
     onChange({ ...person, [key]: value });
+
+  const handleLifestyleChange = (preset: LifestylePreset) => {
+    setLifestyle(preset);
+    if (preset !== 'custom') {
+      const found = LIFESTYLE_PRESETS.find(p => p.value === preset);
+      if (found) update('monthlyExpenses', found.monthly);
+    }
+  };
 
   return (
     <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-sm">
@@ -172,31 +196,30 @@ function PersonForm({
 
       <div className="space-y-4">
         <InputField
-          label="Name"
+          label="Name (optional)"
           value={person.name}
           onTextChange={(v) => update('name', v)}
           type="text"
         />
 
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-3 gap-3">
           <InputField
             label="Current Age"
             value={person.currentAge}
             onChange={(v) => update('currentAge', v)}
           />
           <InputField
-            label="Target Retirement Age"
+            label="Retire At"
             value={person.retirementAge}
             onChange={(v) => update('retirementAge', v)}
           />
+          <InputField
+            label="Plan Until"
+            value={person.lifeExpectancy}
+            onChange={(v) => update('lifeExpectancy', v)}
+            help="Life expectancy"
+          />
         </div>
-
-        <InputField
-          label="Life Expectancy"
-          value={person.lifeExpectancy}
-          onChange={(v) => update('lifeExpectancy', v)}
-          help="Plan conservatively — how long do you expect to live?"
-        />
 
         <div>
           <label className="block text-sm font-medium text-granite mb-1">Province</label>
@@ -244,10 +267,11 @@ function PersonForm({
         />
 
         <InputField
-          label="Annual Savings (how much you save/year)"
+          label="Annual Savings Rate"
           value={person.annualSavingsRate}
           onChange={(v) => update('annualSavingsRate', v)}
           prefix="$"
+          help="How much you save per year toward retirement"
         />
 
         <InputField
@@ -259,14 +283,36 @@ function PersonForm({
         />
 
         <hr className="border-gray-100" />
-        <h4 className="text-sm font-semibold text-stone uppercase tracking-wide">Expenses</h4>
+        <h4 className="text-sm font-semibold text-stone uppercase tracking-wide">Monthly Lifestyle</h4>
+
+        <div className="grid grid-cols-4 gap-2">
+          {LIFESTYLE_PRESETS.map((preset) => (
+            <button
+              key={preset.value}
+              onClick={() => handleLifestyleChange(preset.value)}
+              className={`text-center p-2 rounded-lg border text-xs transition-colors ${
+                lifestyle === preset.value
+                  ? 'border-lake bg-lake/5 text-lake font-semibold'
+                  : 'border-gray-200 text-stone hover:border-gray-300'
+              }`}
+            >
+              <div className="font-medium">{preset.label}</div>
+              {preset.value !== 'custom' && (
+                <div className="text-[10px] mt-0.5">${preset.monthly.toLocaleString()}/mo</div>
+              )}
+            </button>
+          ))}
+        </div>
 
         <InputField
           label="Monthly Expenses"
           value={person.monthlyExpenses}
-          onChange={(v) => update('monthlyExpenses', v)}
+          onChange={(v) => {
+            update('monthlyExpenses', v);
+            setLifestyle('custom');
+          }}
           prefix="$"
-          help="Your current monthly spending (will be adjusted for inflation)"
+          help="Your current monthly spending (adjusted for inflation automatically)"
         />
 
         <hr className="border-gray-100" />

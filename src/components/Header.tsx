@@ -16,7 +16,7 @@ export default function Header({ onLogoClick, isPremium, onPremiumClick }: Heade
         >
           <MapleLeaf className="w-8 h-8 text-maple" />
           <span className="text-xl font-bold text-granite">
-            can<span className="text-maple">retire</span>
+            Can<span className="text-maple">Retire</span>
           </span>
         </button>
 

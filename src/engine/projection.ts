@@ -1,13 +1,13 @@
-import { PersonInfo, ProjectionYear, RetirementResult, ScenarioInput } from '../types';
+import type { PersonInfo, ProjectionYear, RetirementResult, RetirementAnswers, ScenarioInput } from '../types';
 import { annualCPP, annualOAS } from './benefits';
 import { calculateTax, calculateOASClawback } from './canadianTax';
 
 function estimateIncomeRatio(income: number): number {
-  const maxPensionableEarnings = 68500; // 2024 YMPE
+  const maxPensionableEarnings = 68500;
   return Math.min(1, income / maxPensionableEarnings);
 }
 
-function projectSingle(
+export function projectSingle(
   person: PersonInfo,
   scenario: ScenarioInput
 ): ProjectionYear[] {
@@ -18,7 +18,7 @@ function projectSingle(
   let balance = person.currentSavings + person.rrspBalance + person.tfsaBalance;
   const yearsWorked = Math.max(0, person.currentAge - 18);
   const incomeRatio = estimateIncomeRatio(person.annualIncome);
-  const yearsInCanada = person.currentAge; // assume born in Canada as default
+  const yearsInCanada = person.currentAge;
 
   for (let age = person.currentAge; age <= person.lifeExpectancy; age++) {
     const year = currentYear + (age - person.currentAge);
@@ -27,47 +27,24 @@ function projectSingle(
     const isRetired = age >= person.retirementAge;
 
     const startBalance = balance;
-
-    // Contributions (only while working)
     const contributions = isRetired ? 0 : person.annualSavingsRate;
-
-    // Investment growth
     const investmentGrowth = balance * (returnRate / 100);
-
-    // Government benefits
     const cpp = annualCPP(person.cppStartAge, age, yearsWorked + yearsFromNow, incomeRatio);
     const oas = annualOAS(person.oasStartAge, age, yearsInCanada + yearsFromNow);
-
-    // Pension income
     const pension = isRetired ? person.pensionIncome : 0;
-
-    // Employment income
     const employment = isRetired ? 0 : person.annualIncome;
-
-    // Total income before tax
     const totalGrossIncome = employment + cpp + oas + pension;
-
-    // OAS clawback
     const oasClawback = calculateOASClawback(totalGrossIncome, oas);
     const adjustedOAS = oas - oasClawback;
-
-    // Expenses (inflation-adjusted)
     const expenses = person.monthlyExpenses * 12 * inflationFactor;
-
-    // Taxes on income (not on savings withdrawals from TFSA)
     const taxableIncome = employment + cpp + adjustedOAS + pension;
     const taxes = calculateTax(taxableIncome, person.province);
-
-    // Net cash flow
     const totalIncome = employment + cpp + adjustedOAS + pension + contributions + investmentGrowth;
-    const totalOutflow = expenses + taxes;
 
     let netCashFlow: number;
     if (isRetired) {
-      // In retirement, draw from savings to cover shortfall
       netCashFlow = (cpp + adjustedOAS + pension + investmentGrowth) - (expenses + taxes);
     } else {
-      // While working, savings grow from contributions + returns
       netCashFlow = contributions + investmentGrowth;
     }
 
@@ -93,31 +70,122 @@ function projectSingle(
   return projections;
 }
 
+function findMaxSustainableMonthlyExpense(
+  person: PersonInfo,
+  scenario: ScenarioInput,
+  low: number,
+  high: number
+): number {
+  for (let i = 0; i < 20; i++) {
+    const mid = Math.round((low + high) / 2);
+    const testPerson = { ...person, monthlyExpenses: mid };
+    const testProjections = projectSingle(testPerson, scenario);
+    const runsOut = testProjections.find(
+      (p) => p.age >= person.retirementAge && p.endBalance <= 0
+    );
+    if (!runsOut || runsOut.age >= person.lifeExpectancy) {
+      low = mid;
+    } else {
+      high = mid;
+    }
+  }
+  return low;
+}
+
+function buildAnswers(
+  person: PersonInfo,
+  scenario: ScenarioInput,
+  projections: ProjectionYear[],
+  canRetire: boolean,
+  runOutAge: number | null,
+  earliestRetirementAge: number,
+  savingsNeeded: number,
+  additionalSavingsPerYear: number
+): RetirementAnswers {
+  const retirementIdx = projections.findIndex((p) => p.age === person.retirementAge);
+  const savingsAtRetirement = retirementIdx >= 0 ? projections[retirementIdx].endBalance : 0;
+  const yearsOfRetirement = person.lifeExpectancy - person.retirementAge;
+
+  const retirementYears = projections.filter((p) => p.age >= person.retirementAge);
+  const totalLifetimeIncome = retirementYears.reduce((s, p) => s + p.totalIncome, 0);
+
+  // Surplus: how much extra savings remain at life expectancy
+  const finalBalance = projections[projections.length - 1]?.endBalance ?? 0;
+  const surplus = canRetire ? finalBalance : 0;
+  const shortfall = canRetire ? 0 : savingsNeeded;
+
+  // Lifestyle analysis: find max sustainable monthly expense
+  const comfortableMonthly = findMaxSustainableMonthlyExpense(
+    person, scenario, 0, person.monthlyExpenses * 3
+  );
+  const frugalMonthly = Math.round(comfortableMonthly * 0.8);
+
+  // Earliest retirement savings
+  const earlyPerson = { ...person, retirementAge: earliestRetirementAge };
+  const earlyProjections = projectSingle(earlyPerson, scenario);
+  const earlyRetIdx = earlyProjections.findIndex((p) => p.age === earliestRetirementAge);
+  const savingsAtEarliestRetirement = earlyRetIdx >= 0 ? earlyProjections[earlyRetIdx].endBalance : 0;
+
+  const fmtCurrency = (n: number) => `$${Math.round(n).toLocaleString()}`;
+
+  return {
+    canRetireAtTarget: {
+      possible: canRetire,
+      shortfall,
+      surplus,
+      message: canRetire
+        ? `Yes! You can retire at ${person.retirementAge} with ${fmtCurrency(savingsAtRetirement)} in savings. Your money should last through age ${person.lifeExpectancy}, leaving ${fmtCurrency(surplus)} remaining.`
+        : `Not yet. At your current pace, your savings would run out by age ${runOutAge}. You'd need an additional ${fmtCurrency(shortfall)} to make it work.`,
+    },
+    howMuchMoreToSave: {
+      totalNeeded: Math.max(0, savingsNeeded),
+      perYear: Math.max(0, additionalSavingsPerYear),
+      perMonth: Math.max(0, Math.round(additionalSavingsPerYear / 12)),
+      message: additionalSavingsPerYear > 0
+        ? `To retire at ${person.retirementAge}, you need to save an additional ${fmtCurrency(additionalSavingsPerYear)} per year (${fmtCurrency(additionalSavingsPerYear / 12)}/month) on top of your current savings.`
+        : `You're already saving enough to retire at ${person.retirementAge}. Keep it up!`,
+    },
+    earliestRetirement: {
+      age: earliestRetirementAge,
+      savingsAtRetirement: savingsAtEarliestRetirement,
+      message: earliestRetirementAge <= person.retirementAge
+        ? `Great news — you could potentially retire as early as age ${earliestRetirementAge}, which is ${person.retirementAge - earliestRetirementAge} years ahead of your target!`
+        : `Based on your current savings, the earliest you could retire is age ${earliestRetirementAge}. That's ${earliestRetirementAge - person.retirementAge} years later than your target of ${person.retirementAge}.`,
+    },
+    lifestyleAnalysis: {
+      comfortableMonthly,
+      frugalMonthly,
+      currentMonthly: person.monthlyExpenses,
+      message: comfortableMonthly >= person.monthlyExpenses
+        ? `Your current spending of ${fmtCurrency(person.monthlyExpenses)}/month is sustainable. You could spend up to ${fmtCurrency(comfortableMonthly)}/month and still retire at ${person.retirementAge}.`
+        : `Your current spending of ${fmtCurrency(person.monthlyExpenses)}/month is too high for your target retirement age. A sustainable level would be around ${fmtCurrency(comfortableMonthly)}/month.`,
+    },
+    savingsAtRetirement,
+    yearsOfRetirement,
+    totalLifetimeIncome,
+  };
+}
+
 export function calculateRetirement(
   person: PersonInfo,
   scenario: ScenarioInput
 ): RetirementResult {
   const projections = projectSingle(person, scenario);
 
-  // Find when money runs out
   const runOutYear = projections.find(
     (p) => p.age >= person.retirementAge && p.endBalance <= 0
   );
   const runOutAge = runOutYear ? runOutYear.age : null;
   const canRetire = runOutAge === null || runOutAge >= person.lifeExpectancy;
 
-  // Calculate total retirement income
   const retirementYears = projections.filter((p) => p.age >= person.retirementAge);
   const totalRetirementIncome = retirementYears.reduce(
-    (sum, p) => sum + p.totalIncome,
-    0
+    (sum, p) => sum + p.totalIncome, 0
   );
 
-  // Calculate additional savings needed
   let savingsNeeded = 0;
   let additionalSavingsPerYear = 0;
   if (!canRetire && runOutAge) {
-    // Rough estimate: how much more is needed to last until life expectancy
     const shortfallYears = person.lifeExpectancy - runOutAge;
     const avgAnnualExpense =
       retirementYears.reduce((s, p) => s + p.expenses + p.taxes, 0) / retirementYears.length;
@@ -129,10 +197,13 @@ export function calculateRetirement(
     additionalSavingsPerYear = savingsNeeded / yearsToRetire;
   }
 
-  // Find earliest retirement age
   const earliestRetirementAge = findEarliestRetirementAge(person, scenario);
 
-  // Summary message
+  const answers = buildAnswers(
+    person, scenario, projections, canRetire, runOutAge,
+    earliestRetirementAge, savingsNeeded, additionalSavingsPerYear
+  );
+
   let summaryMessage: string;
   if (canRetire) {
     summaryMessage = `Great news! Based on your current savings and projections, you're on track to retire at age ${person.retirementAge}. Your savings should last through age ${person.lifeExpectancy}.`;
@@ -149,6 +220,7 @@ export function calculateRetirement(
     additionalSavingsPerYear: Math.max(0, additionalSavingsPerYear),
     earliestRetirementAge,
     summaryMessage,
+    answers,
   };
 }
 
@@ -166,7 +238,7 @@ function findEarliestRetirementAge(
       return testAge;
     }
   }
-  return 75; // fallback
+  return 75;
 }
 
 export function calculateCoupleRetirement(
@@ -175,14 +247,12 @@ export function calculateCoupleRetirement(
   combinedMonthlyExpenses: number,
   scenario: ScenarioInput
 ): RetirementResult {
-  // For couples, we adjust expenses to use combined figure
   const p1 = { ...person1, monthlyExpenses: combinedMonthlyExpenses / 2 };
   const p2 = { ...person2, monthlyExpenses: combinedMonthlyExpenses / 2 };
 
   const result1 = calculateRetirement(p1, scenario);
   const result2 = calculateRetirement(p2, scenario);
 
-  // Merge projections (use person1's age as primary timeline)
   const mergedProjections: ProjectionYear[] = result1.projections.map((p, i) => {
     const p2Year = result2.projections[i] || result2.projections[result2.projections.length - 1];
     return {
@@ -211,12 +281,25 @@ export function calculateCoupleRetirement(
     result2.earliestRetirementAge
   );
 
+  const combinedAdditional = result1.additionalSavingsPerYear + result2.additionalSavingsPerYear;
+
   let summaryMessage: string;
   if (canRetire) {
     summaryMessage = `Great news for both of you! Your combined savings and income should support retirement at the planned ages. Your finances look solid through your projected lifetimes.`;
   } else {
-    summaryMessage = `Based on your combined finances, there may be a shortfall. Consider increasing your combined savings by $${Math.round(result1.additionalSavingsPerYear + result2.additionalSavingsPerYear).toLocaleString()}/year, or adjusting your retirement age to ${earliestRetirementAge}.`;
+    summaryMessage = `Based on your combined finances, there may be a shortfall. Consider increasing your combined savings by $${Math.round(combinedAdditional).toLocaleString()}/year, or adjusting your retirement age to ${earliestRetirementAge}.`;
   }
+
+  // Merge answers from person1 perspective but with combined data
+  const answers = result1.answers;
+  answers.howMuchMoreToSave = {
+    totalNeeded: result1.answers.howMuchMoreToSave.totalNeeded + result2.answers.howMuchMoreToSave.totalNeeded,
+    perYear: Math.max(0, combinedAdditional),
+    perMonth: Math.max(0, Math.round(combinedAdditional / 12)),
+    message: combinedAdditional > 0
+      ? `Together, you need to save an additional $${Math.round(combinedAdditional).toLocaleString()} per year ($${Math.round(combinedAdditional / 12).toLocaleString()}/month) to reach your retirement goals.`
+      : `You're both on track! Your combined savings are sufficient for retirement.`,
+  };
 
   return {
     projections: mergedProjections,
@@ -224,8 +307,9 @@ export function calculateCoupleRetirement(
     runOutAge,
     totalRetirementIncome: result1.totalRetirementIncome + result2.totalRetirementIncome,
     savingsNeeded: result1.savingsNeeded + result2.savingsNeeded,
-    additionalSavingsPerYear: result1.additionalSavingsPerYear + result2.additionalSavingsPerYear,
+    additionalSavingsPerYear: Math.max(0, combinedAdditional),
     earliestRetirementAge,
     summaryMessage,
+    answers,
   };
 }

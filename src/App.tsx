@@ -1,11 +1,13 @@
 import { useState } from 'react';
-import { AppView, PersonInfo, PlanType, ScenarioInput, RetirementResult } from './types';
+import type { AppView, PersonInfo, PlanType, ScenarioInput, RetirementResult, MonteCarloResult, OptimizationResult } from './types';
 import Header from './components/Header';
 import Landing from './components/Landing';
 import PlannerForm from './components/PlannerForm';
 import Results from './components/Results';
 import PremiumModal from './components/PremiumModal';
 import { calculateRetirement, calculateCoupleRetirement } from './engine/projection';
+import { runMonteCarlo } from './engine/monteCarlo';
+import { calculateOptimization } from './engine/optimization';
 
 const defaultPerson: PersonInfo = {
   name: '',
@@ -37,6 +39,8 @@ function App() {
   const [person2, setPerson2] = useState<PersonInfo>({ ...defaultPerson, name: '' });
   const [scenario, setScenario] = useState<ScenarioInput>(defaultScenario);
   const [results, setResults] = useState<RetirementResult | null>(null);
+  const [monteCarloResult, setMonteCarloResult] = useState<MonteCarloResult | null>(null);
+  const [optimizationResult, setOptimizationResult] = useState<OptimizationResult | null>(null);
   const [isPremium, setIsPremium] = useState(false);
   const [showPremiumModal, setShowPremiumModal] = useState(false);
   const [combinedExpenses, setCombinedExpenses] = useState(6000);
@@ -54,6 +58,18 @@ function App() {
       result = calculateRetirement(person1, scenario);
     }
     setResults(result);
+
+    // Run premium features if unlocked
+    if (isPremium) {
+      const mc = runMonteCarlo(person1, scenario);
+      setMonteCarloResult(mc);
+      const opt = calculateOptimization(person1, scenario);
+      setOptimizationResult(opt);
+    } else {
+      setMonteCarloResult(null);
+      setOptimizationResult(null);
+    }
+
     setView('results');
   };
 
@@ -62,6 +78,8 @@ function App() {
     setPerson2({ ...defaultPerson, name: '' });
     setScenario(defaultScenario);
     setResults(null);
+    setMonteCarloResult(null);
+    setOptimizationResult(null);
     setView('landing');
   };
 
@@ -100,8 +118,12 @@ function App() {
           result={results}
           person1={person1}
           planType={planType}
+          isPremium={isPremium}
+          monteCarloResult={monteCarloResult}
+          optimizationResult={optimizationResult}
           onBack={() => setView('planner')}
           onStartOver={handleStartOver}
+          onPremiumClick={() => setShowPremiumModal(true)}
         />
       )}
 

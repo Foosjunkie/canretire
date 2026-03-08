@@ -1,20 +1,31 @@
+import { useState } from 'react';
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, BarChart, Bar, Legend, ReferenceLine,
+  LineChart, Line,
 } from 'recharts';
-import { RetirementResult, PersonInfo, PlanType } from '../types';
-import { ArrowLeft, CheckCircle, AlertTriangle, MapleLeaf } from './icons';
+import type { RetirementResult, PersonInfo, PlanType, MonteCarloResult, OptimizationResult } from '../types';
+import { ArrowLeft, CheckCircle, AlertTriangle, MapleLeaf, Calendar, DollarSign, TrendingUp, Lock } from './icons';
 
 interface ResultsProps {
   result: RetirementResult;
   person1: PersonInfo;
   planType: PlanType;
+  isPremium: boolean;
+  monteCarloResult: MonteCarloResult | null;
+  optimizationResult: OptimizationResult | null;
   onBack: () => void;
   onStartOver: () => void;
+  onPremiumClick: () => void;
 }
 
-export default function Results({ result, person1, planType, onBack, onStartOver }: ResultsProps) {
-  const { projections, canRetire, runOutAge, earliestRetirementAge, additionalSavingsPerYear } = result;
+export default function Results({
+  result, person1, planType: _planType, isPremium,
+  monteCarloResult, optimizationResult,
+  onBack, onStartOver, onPremiumClick,
+}: ResultsProps) {
+  const { projections, canRetire, runOutAge, earliestRetirementAge, additionalSavingsPerYear, answers } = result;
+  const [showTable, setShowTable] = useState(false);
 
   const retirementAgeIndex = projections.findIndex((p) => p.age === person1.retirementAge);
 
@@ -44,7 +55,17 @@ export default function Results({ result, person1, planType, onBack, onStartOver
     return `$${val.toFixed(0)}`;
   };
 
-  const tooltipFormatter = (value: number) => `$${value.toLocaleString()}`;
+  const tooltipFormatter = (value: number | undefined) => value != null ? `$${value.toLocaleString()}` : '';
+  void _planType;
+
+  // Monte Carlo chart data
+  const monteCarloChartData = monteCarloResult?.simulations?.[0]?.map((_, i) => {
+    const point: Record<string, number> = { age: person1.currentAge + i };
+    monteCarloResult.simulations.forEach((sim, simIdx) => {
+      point[`sim${simIdx}`] = Math.round(sim[i] ?? 0);
+    });
+    return point;
+  });
 
   return (
     <div className="max-w-5xl mx-auto px-4 py-8">
@@ -70,6 +91,37 @@ export default function Results({ result, person1, planType, onBack, onStartOver
             </h2>
             <p className="text-stone leading-relaxed">{result.summaryMessage}</p>
           </div>
+        </div>
+      </div>
+
+      {/* Q&A Answer Cards */}
+      <div className="mb-10">
+        <h3 className="text-xl font-bold text-granite mb-6">Your Retirement Answers</h3>
+        <div className="grid md:grid-cols-2 gap-4">
+          <AnswerCard
+            icon={<Calendar className="w-6 h-6" />}
+            question={`Can I retire at ${person1.retirementAge}?`}
+            answer={answers.canRetireAtTarget.message}
+            status={answers.canRetireAtTarget.possible ? 'good' : 'warning'}
+          />
+          <AnswerCard
+            icon={<DollarSign className="w-6 h-6" />}
+            question="How much more do I need to save?"
+            answer={answers.howMuchMoreToSave.message}
+            status={answers.howMuchMoreToSave.perYear === 0 ? 'good' : 'warning'}
+          />
+          <AnswerCard
+            icon={<TrendingUp className="w-6 h-6" />}
+            question="When is the earliest I can retire?"
+            answer={answers.earliestRetirement.message}
+            status={answers.earliestRetirement.age <= person1.retirementAge ? 'good' : 'neutral'}
+          />
+          <AnswerCard
+            icon={<MapleLeaf className="w-6 h-6" />}
+            question="What lifestyle can I sustain?"
+            answer={answers.lifestyleAnalysis.message}
+            status={answers.lifestyleAnalysis.comfortableMonthly >= person1.monthlyExpenses ? 'good' : 'warning'}
+          />
         </div>
       </div>
 
@@ -111,15 +163,7 @@ export default function Results({ result, person1, planType, onBack, onStartOver
               <YAxis tickFormatter={formatCurrency} tick={{ fontSize: 12 }} />
               <Tooltip formatter={tooltipFormatter} labelFormatter={(v) => `Age ${v}`} />
               <ReferenceLine x={person1.retirementAge} stroke="#d52b1e" strokeDasharray="5 5" label={{ value: 'Retire', fill: '#d52b1e', fontSize: 12 }} />
-              <Area
-                type="monotone"
-                dataKey="balance"
-                stroke="#1a5276"
-                fill="#2980b9"
-                fillOpacity={0.2}
-                strokeWidth={2}
-                name="Savings Balance"
-              />
+              <Area type="monotone" dataKey="balance" stroke="#1a5276" fill="#2980b9" fillOpacity={0.2} strokeWidth={2} name="Savings Balance" />
             </AreaChart>
           </ResponsiveContainer>
         </div>
@@ -165,44 +209,168 @@ export default function Results({ result, person1, planType, onBack, onStartOver
         </div>
       )}
 
-      {/* Year-by-Year Table */}
-      <div className="bg-white rounded-2xl border border-gray-200 p-6 mb-8 shadow-sm overflow-x-auto">
-        <h3 className="text-lg font-semibold text-granite mb-4">Year-by-Year Projection</h3>
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-gray-200 text-left">
-              <th className="py-2 px-2 text-stone font-medium">Age</th>
-              <th className="py-2 px-2 text-stone font-medium text-right">Balance</th>
-              <th className="py-2 px-2 text-stone font-medium text-right">Contributions</th>
-              <th className="py-2 px-2 text-stone font-medium text-right">Growth</th>
-              <th className="py-2 px-2 text-stone font-medium text-right">CPP</th>
-              <th className="py-2 px-2 text-stone font-medium text-right">OAS</th>
-              <th className="py-2 px-2 text-stone font-medium text-right">Expenses</th>
-              <th className="py-2 px-2 text-stone font-medium text-right">Taxes</th>
-              <th className="py-2 px-2 text-stone font-medium text-right">End Balance</th>
-            </tr>
-          </thead>
-          <tbody>
-            {projections.map((p) => (
-              <tr
-                key={p.age}
-                className={`border-b border-gray-50 ${
-                  p.age === person1.retirementAge ? 'bg-maple-light/30 font-semibold' : ''
-                } ${p.endBalance <= 0 ? 'bg-red-50 text-red-700' : ''}`}
-              >
-                <td className="py-1.5 px-2">{p.age}</td>
-                <td className="py-1.5 px-2 text-right">{formatCurrency(p.startBalance)}</td>
-                <td className="py-1.5 px-2 text-right">{formatCurrency(p.contributions)}</td>
-                <td className="py-1.5 px-2 text-right">{formatCurrency(p.investmentGrowth)}</td>
-                <td className="py-1.5 px-2 text-right">{formatCurrency(p.cppIncome)}</td>
-                <td className="py-1.5 px-2 text-right">{formatCurrency(p.oasIncome)}</td>
-                <td className="py-1.5 px-2 text-right">{formatCurrency(p.expenses)}</td>
-                <td className="py-1.5 px-2 text-right">{formatCurrency(p.taxes)}</td>
-                <td className="py-1.5 px-2 text-right font-medium">{formatCurrency(p.endBalance)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      {/* Premium: Monte Carlo */}
+      {isPremium && monteCarloResult ? (
+        <div className="bg-white rounded-2xl border border-gray-200 p-6 mb-8 shadow-sm">
+          <div className="flex items-center gap-2 mb-4">
+            <h3 className="text-lg font-semibold text-granite">Monte Carlo Simulation</h3>
+            <span className="text-xs px-2 py-0.5 rounded-full bg-premium-gold text-white font-semibold">PRO</span>
+          </div>
+          <div className={`rounded-xl p-4 mb-4 ${
+            monteCarloResult.successRate >= 80 ? 'bg-green-50' :
+            monteCarloResult.successRate >= 50 ? 'bg-amber-50' : 'bg-red-50'
+          }`}>
+            <div className="flex items-center gap-3 mb-2">
+              <div className={`text-3xl font-bold ${
+                monteCarloResult.successRate >= 80 ? 'text-forest' :
+                monteCarloResult.successRate >= 50 ? 'text-amber-600' : 'text-red-600'
+              }`}>
+                {monteCarloResult.successRate}%
+              </div>
+              <div className="text-sm text-stone">probability of success</div>
+            </div>
+            <p className="text-sm text-stone">{monteCarloResult.message}</p>
+          </div>
+          <div className="grid grid-cols-5 gap-3 mb-4">
+            <MiniMetric label="10th %ile" value={formatCurrency(monteCarloResult.percentile10)} />
+            <MiniMetric label="25th %ile" value={formatCurrency(monteCarloResult.percentile25)} />
+            <MiniMetric label="Median" value={formatCurrency(monteCarloResult.percentile50)} />
+            <MiniMetric label="75th %ile" value={formatCurrency(monteCarloResult.percentile75)} />
+            <MiniMetric label="90th %ile" value={formatCurrency(monteCarloResult.percentile90)} />
+          </div>
+          {monteCarloChartData && (
+            <div className="h-64">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={monteCarloChartData}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+                  <XAxis dataKey="age" tick={{ fontSize: 11 }} />
+                  <YAxis tickFormatter={formatCurrency} tick={{ fontSize: 11 }} />
+                  <ReferenceLine x={person1.retirementAge} stroke="#d52b1e" strokeDasharray="5 5" />
+                  {monteCarloResult.simulations.map((_, i) => (
+                    <Line
+                      key={i}
+                      type="monotone"
+                      dataKey={`sim${i}`}
+                      stroke={`hsl(${(i * 18) % 360}, 50%, 50%)`}
+                      strokeWidth={1}
+                      dot={false}
+                      strokeOpacity={0.4}
+                    />
+                  ))}
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </div>
+      ) : !isPremium && (
+        <PremiumUpsell
+          title="Monte Carlo Simulation"
+          description="See how your plan holds up across 1,000 randomized market scenarios. Know your true probability of success."
+          onUpgrade={onPremiumClick}
+        />
+      )}
+
+      {/* Premium: RRSP/TFSA Optimization */}
+      {isPremium && optimizationResult ? (
+        <div className="bg-white rounded-2xl border border-gray-200 p-6 mb-8 shadow-sm">
+          <div className="flex items-center gap-2 mb-4">
+            <h3 className="text-lg font-semibold text-granite">RRSP vs TFSA Optimization</h3>
+            <span className="text-xs px-2 py-0.5 rounded-full bg-premium-gold text-white font-semibold">PRO</span>
+          </div>
+          <div className="bg-frost rounded-xl p-4 mb-4">
+            <p className="text-sm text-granite leading-relaxed">{optimizationResult.recommendation}</p>
+          </div>
+          <div className="grid sm:grid-cols-2 gap-4 mb-4">
+            <div className="border border-gray-200 rounded-xl p-4">
+              <h4 className="text-sm font-semibold text-stone mb-3">Current Strategy</h4>
+              <div className="space-y-2 text-sm">
+                <div className="flex justify-between"><span className="text-stone">RRSP</span><span className="text-granite font-medium">{formatCurrency(optimizationResult.currentStrategy.rrspContribution)}/yr</span></div>
+                <div className="flex justify-between"><span className="text-stone">TFSA</span><span className="text-granite font-medium">{formatCurrency(optimizationResult.currentStrategy.tfsaContribution)}/yr</span></div>
+                <div className="flex justify-between"><span className="text-stone">Effective Tax Rate</span><span className="text-granite font-medium">{(optimizationResult.currentStrategy.effectiveTaxRate * 100).toFixed(1)}%</span></div>
+              </div>
+            </div>
+            <div className="border border-forest/30 bg-green-50/50 rounded-xl p-4">
+              <h4 className="text-sm font-semibold text-forest mb-3">Optimized Strategy</h4>
+              <div className="space-y-2 text-sm">
+                <div className="flex justify-between"><span className="text-stone">RRSP</span><span className="text-granite font-medium">{formatCurrency(optimizationResult.optimizedStrategy.rrspContribution)}/yr</span></div>
+                <div className="flex justify-between"><span className="text-stone">TFSA</span><span className="text-granite font-medium">{formatCurrency(optimizationResult.optimizedStrategy.tfsaContribution)}/yr</span></div>
+                <div className="flex justify-between"><span className="text-stone">Effective Tax Rate</span><span className="text-granite font-medium">{(optimizationResult.optimizedStrategy.effectiveTaxRate * 100).toFixed(1)}%</span></div>
+              </div>
+            </div>
+          </div>
+          {optimizationResult.taxSavings > 0 && (
+            <div className="bg-green-50 rounded-xl p-3 mb-4 text-center">
+              <p className="text-sm text-forest font-semibold">Potential tax savings: {formatCurrency(optimizationResult.taxSavings)}</p>
+            </div>
+          )}
+
+          <div className="space-y-3">
+            <div className="border border-gray-200 rounded-xl p-4">
+              <h4 className="text-sm font-semibold text-granite mb-2">CPP Timing Strategy</h4>
+              <p className="text-sm text-stone">{optimizationResult.cppTimingAdvice}</p>
+            </div>
+            <div className="border border-gray-200 rounded-xl p-4">
+              <h4 className="text-sm font-semibold text-granite mb-2">OAS Timing Strategy</h4>
+              <p className="text-sm text-stone">{optimizationResult.oasTimingAdvice}</p>
+            </div>
+          </div>
+        </div>
+      ) : !isPremium && (
+        <PremiumUpsell
+          title="RRSP vs TFSA Optimization & CPP/OAS Timing"
+          description="Get personalized advice on the best RRSP/TFSA split for your tax bracket, plus optimal CPP/OAS start ages."
+          onUpgrade={onPremiumClick}
+        />
+      )}
+
+      {/* Year-by-Year Table (collapsible) */}
+      <div className="bg-white rounded-2xl border border-gray-200 p-6 mb-8 shadow-sm">
+        <button
+          onClick={() => setShowTable(!showTable)}
+          className="flex items-center justify-between w-full text-left"
+        >
+          <h3 className="text-lg font-semibold text-granite">Year-by-Year Projection</h3>
+          <span className="text-stone text-sm">{showTable ? 'Hide' : 'Show'} details</span>
+        </button>
+        {showTable && (
+          <div className="overflow-x-auto mt-4">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-gray-200 text-left">
+                  <th className="py-2 px-2 text-stone font-medium">Age</th>
+                  <th className="py-2 px-2 text-stone font-medium text-right">Balance</th>
+                  <th className="py-2 px-2 text-stone font-medium text-right">Contributions</th>
+                  <th className="py-2 px-2 text-stone font-medium text-right">Growth</th>
+                  <th className="py-2 px-2 text-stone font-medium text-right">CPP</th>
+                  <th className="py-2 px-2 text-stone font-medium text-right">OAS</th>
+                  <th className="py-2 px-2 text-stone font-medium text-right">Expenses</th>
+                  <th className="py-2 px-2 text-stone font-medium text-right">Taxes</th>
+                  <th className="py-2 px-2 text-stone font-medium text-right">End Balance</th>
+                </tr>
+              </thead>
+              <tbody>
+                {projections.map((p) => (
+                  <tr
+                    key={p.age}
+                    className={`border-b border-gray-50 ${
+                      p.age === person1.retirementAge ? 'bg-maple-light/30 font-semibold' : ''
+                    } ${p.endBalance <= 0 ? 'bg-red-50 text-red-700' : ''}`}
+                  >
+                    <td className="py-1.5 px-2">{p.age}</td>
+                    <td className="py-1.5 px-2 text-right">{formatCurrency(p.startBalance)}</td>
+                    <td className="py-1.5 px-2 text-right">{formatCurrency(p.contributions)}</td>
+                    <td className="py-1.5 px-2 text-right">{formatCurrency(p.investmentGrowth)}</td>
+                    <td className="py-1.5 px-2 text-right">{formatCurrency(p.cppIncome)}</td>
+                    <td className="py-1.5 px-2 text-right">{formatCurrency(p.oasIncome)}</td>
+                    <td className="py-1.5 px-2 text-right">{formatCurrency(p.expenses)}</td>
+                    <td className="py-1.5 px-2 text-right">{formatCurrency(p.taxes)}</td>
+                    <td className="py-1.5 px-2 text-right font-medium">{formatCurrency(p.endBalance)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {/* Actions */}
@@ -225,13 +393,39 @@ export default function Results({ result, person1, planType, onBack, onStartOver
       <div className="text-center pb-8">
         <div className="flex items-center justify-center gap-2 mb-2">
           <MapleLeaf className="w-4 h-4 text-maple" />
-          <span className="text-xs text-silver">canretire</span>
+          <span className="text-xs text-silver">CanRetire</span>
         </div>
         <p className="text-xs text-silver max-w-lg mx-auto">
           These projections are estimates based on the assumptions provided. Actual results will vary.
           This is not financial advice — please consult a certified financial planner.
         </p>
       </div>
+    </div>
+  );
+}
+
+function AnswerCard({
+  icon,
+  question,
+  answer,
+  status,
+}: {
+  icon: React.ReactNode;
+  question: string;
+  answer: string;
+  status: 'good' | 'warning' | 'neutral';
+}) {
+  const borderColor = status === 'good' ? 'border-green-200' : status === 'warning' ? 'border-amber-200' : 'border-gray-200';
+  const bgColor = status === 'good' ? 'bg-green-50/50' : status === 'warning' ? 'bg-amber-50/50' : 'bg-white';
+  const iconColor = status === 'good' ? 'text-forest' : status === 'warning' ? 'text-amber-500' : 'text-lake';
+
+  return (
+    <div className={`rounded-xl border ${borderColor} ${bgColor} p-5 shadow-sm`}>
+      <div className="flex items-center gap-2 mb-3">
+        <div className={iconColor}>{icon}</div>
+        <h4 className="font-semibold text-granite text-sm">{question}</h4>
+      </div>
+      <p className="text-sm text-stone leading-relaxed">{answer}</p>
     </div>
   );
 }
@@ -254,6 +448,38 @@ function MetricCard({
         {value}
       </p>
       {sub && <p className="text-xs text-silver mt-1">{sub}</p>}
+    </div>
+  );
+}
+
+function MiniMetric({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="text-center">
+      <p className="text-xs text-stone">{label}</p>
+      <p className="text-sm font-semibold text-granite">{value}</p>
+    </div>
+  );
+}
+
+function PremiumUpsell({ title, description, onUpgrade }: { title: string; description: string; onUpgrade: () => void }) {
+  return (
+    <div className="bg-gradient-to-br from-premium-gold-light/50 to-white rounded-2xl border border-premium-gold/20 p-6 mb-8">
+      <div className="flex items-start gap-4">
+        <Lock className="w-6 h-6 text-premium-gold flex-shrink-0 mt-0.5" />
+        <div className="flex-1">
+          <div className="flex items-center gap-2 mb-1">
+            <h3 className="text-lg font-semibold text-granite">{title}</h3>
+            <span className="text-xs px-2 py-0.5 rounded-full bg-premium-gold text-white font-semibold">PRO</span>
+          </div>
+          <p className="text-sm text-stone mb-3">{description}</p>
+          <button
+            onClick={onUpgrade}
+            className="text-sm px-4 py-2 rounded-lg bg-premium-gold text-white font-semibold hover:bg-yellow-600 transition-colors"
+          >
+            Unlock Premium
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
